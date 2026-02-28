@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>🧪 Test Whitelist Integration</title>
+    <style>
+        body { font-family: Arial, sans-serif; padding: 20px; }
+        .test-result { padding: 15px; margin: 10px 0; border-radius: 5px; font-weight: bold; }
+        .pass { background: #d4edda; color: #155724; }
+        .fail { background: #f8d7da; color: #721c24; }
+        .info { background: #d1ecf1; color: #0c5460; }
+        .btn { padding: 10px 20px; background: #007bff; color: white; border: none; border-radius: 5px; cursor: pointer; margin: 5px; }
+    </style>
+</head>
+<body>
+    <h1>🧪 Test Whitelist Integration</h1>
+    <p>Testing the comprehensive whitelist integration in PhishGuard.</p>
+    
+    <div id="test-results"></div>
+    <button onclick="testWhitelistIntegration()" class="btn">🧪 Test Whitelist</button>
+
+    <script>
+        // Mock browser environment
+        window.localStorage = { getItem: () => null, setItem: () => {} };
+        document.addEventListener = () => {};
+        window.addEventListener = () => {};
+        document.querySelectorAll = () => [];
+        document.body = { appendChild: () => {} };
+        chrome = { runtime: { onMessage: { addListener: () => {} } } };
+    </script>
+    <script src="content.js"></script>
+    
+    <script>
+        function testWhitelistIntegration() {
+            const resultsDiv = document.getElementById('test-results');
+            let html = '';
+            
+            if (!window.detector) {
+                html += '<div class="test-result fail">❌ Detector not loaded</div>';
+                resultsDiv.innerHTML = html;
+                return;
+            }
+            
+            html += '<div class="test-result info">🧪 Testing whitelist integration...</div>';
+            
+            // Test trusted emails from the whitelist
+            const trustedEmails = [
+                {
+                    sender: "auto-confirm@amazon.com",
+                    subject: "Your Amazon order has shipped",
+                    body: "Hello John, Your order #123-4567890 has shipped and is on its way. Expected delivery: Tomorrow by 8 PM.",
+                    expectedTrusted: true
+                },
+                {
+                    sender: "noreply@chase.com",
+                    subject: "Your monthly statement is ready",
+                    body: "Your Chase Bank statement for December 2024 is now available. Log in to your account to view and download your statement.",
+                    expectedTrusted: true
+                },
+                {
+                    sender: "notifications@netflix.com",
+                    subject: "New shows added to your list",
+                    body: "We've added new shows based on your viewing history. Check out the latest releases in your Netflix account.",
+                    expectedTrusted: true
+                },
+                {
+                    sender: "support@microsoft.com",
+                    subject: "Office 365 subscription renewal",
+                    body: "Your Office 365 subscription will renew automatically on January 15, 2025. No action required.",
+                    expectedTrusted: true
+                },
+                {
+                    sender: "alerts@wellsfargo.com",
+                    subject: "Security alert for your account",
+                    body: "We detected unusual activity on your Wells Fargo account. Please review the recent transactions.",
+                    expectedTrusted: true
+                }
+            ];
+            
+            // Test phishing emails (should not be trusted)
+            const phishingEmails = [
+                {
+                    sender: "bhhoxbkvarqflyxshop@abelam.my",
+                    subject: "You Are Our 3rd Winner !! Confirm & Claim 🎁 Lowe's Gorilla Carts",
+                    body: "Congratulations! You have been selected as one of the lucky few for a unique opportunity to receive a Gorilla Carts.",
+                    expectedTrusted: false
+                },
+                {
+                    sender: "urgent-action@paypal-security.tk",
+                    subject: "URGENT: Account Suspended - Verify Now",
+                    body: "Your PayPal account has been suspended due to suspicious activity. Click here immediately to verify your identity.",
+                    expectedTrusted: false
+                }
+            ];
+            
+            let trustedTestsPassed = 0;
+            let phishingTestsPassed = 0;
+            
+            // Test trusted emails
+            html += '<h3>✅ Testing Trusted Emails</h3>';
+            trustedEmails.forEach((email, index) => {
+                const evidence = {
+                    sender: email.sender,
+                    from_domain: email.sender.split('@')[1]
+                };
+                
+                const isTrusted = window.detector.isTrustedEmailSender(evidence);
+                const passed = isTrusted === email.expectedTrusted;
+                
+                if (passed) trustedTestsPassed++;
+                
+                html += `<div class="test-result ${passed ? 'pass' : 'fail'}">`;
+                html += `${passed ? '✅' : '❌'} Test ${index + 1}: ${email.sender} - ${isTrusted ? 'Trusted' : 'Not Trusted'} (Expected: ${email.expectedTrusted ? 'Trusted' : 'Not Trusted'})`;
+                html += '</div>';
+            });
+            
+            // Test phishing emails
+            html += '<h3>🚨 Testing Phishing Emails</h3>';
+            phishingEmails.forEach((email, index) => {
+                const evidence = {
+                    sender: email.sender,
+                    from_domain: email.sender.split('@')[1]
+                };
+                
+                const isTrusted = window.detector.isTrustedEmailSender(evidence);
+                const passed = isTrusted === email.expectedTrusted;
+                
+                if (passed) phishingTestsPassed++;
+                
+                html += `<div class="test-result ${passed ? 'pass' : 'fail'}">`;
+                html += `${passed ? '✅' : '❌'} Test ${index + 1}: ${email.sender} - ${isTrusted ? 'Trusted' : 'Not Trusted'} (Expected: ${email.expectedTrusted ? 'Trusted' : 'Not Trusted'})`;
+                html += '</div>';
+            });
+            
+            // Summary
+            const totalTrustedTests = trustedEmails.length;
+            const totalPhishingTests = phishingEmails.length;
+            const totalTests = totalTrustedTests + totalPhishingTests;
+            const totalPassed = trustedTestsPassed + phishingTestsPassed;
+            
+            html += '<h3>📊 Summary</h3>';
+            html += `<div class="test-result info">Trusted emails: ${trustedTestsPassed}/${totalTrustedTests} passed</div>`;
+            html += `<div class="test-result info">Phishing emails: ${phishingTestsPassed}/${totalPhishingTests} passed</div>`;
+            html += `<div class="test-result info">Total: ${totalPassed}/${totalTests} tests passed</div>`;
+            
+            if (totalPassed === totalTests) {
+                html += '<div class="test-result pass">🎉 All whitelist tests passed! Whitelist integration is working correctly.</div>';
+            } else {
+                html += '<div class="test-result fail">❌ Some whitelist tests failed. Check the implementation.</div>';
+            }
+            
+            // Test actual scanning with trusted emails
+            html += '<h3>🔍 Testing Full Scan with Trusted Emails</h3>';
+            trustedEmails.slice(0, 2).forEach((email, index) => {
+                const emailData = {
+                    sender: email.sender,
+                    subject: email.subject,
+                    body: email.body,
+                    seen_count: 0
+                };
+                
+                const evidence = window.detector.gatherEvidence(emailData, null);
+                const result = window.detector.evaluateEmail(evidence);
+                
+                html += `<div class="test-result info">`;
+                html += `📧 ${email.sender}: ${result.totalRisk}/100 (${result.verdict.level})`;
+                html += ` - Trusted: ${window.detector.isTrustedEmailSender(evidence)}`;
+                html += '</div>';
+            });
+            
+            resultsDiv.innerHTML = html;
+        }
+    </script>
+</body>
+</html>
+
+
+

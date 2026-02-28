@@ -1,0 +1,88 @@
+{
+  "phishing": [
+    {
+      "id": "phish_001_buzz_domain",
+      "sender": "bkjbelbkhzbnjrlnkjlu@zikopandon.buzz",
+      "subject": "⚠️Final Notice: Your photos and videos will be deleted – take action⚠️",
+      "body": "Click here: https://zikopandon.buzz/urgent",
+      "expectedScore": ">= 85",
+      "expectedLevel": "RED",
+      "reason": "Gibberish subdomain + .buzz TLD + deletion threat + link-only"
+    },
+    {
+      "id": "phish_002_account_suspended",
+      "sender": "security@paypa1-verify.tk",
+      "subject": "Account Suspended - Immediate Action Required",
+      "body": "Your PayPal account has been suspended due to suspicious activity. Verify now: http://paypa1-verify.tk/login",
+      "expectedScore": ">= 85",
+      "expectedLevel": "RED",
+      "reason": ".tk TLD + account suspended + credential request"
+    },
+    {
+      "id": "phish_003_deletion_threat",
+      "sender": "noreply@cloud-storage.link",
+      "subject": "Final Warning: Your files will be deleted",
+      "body": "Your files will be deleted in 24 hours unless you take action immediately. Click here to prevent deletion.",
+      "expectedScore": ">= 70",
+      "expectedLevel": "RED",
+      "reason": ".link TLD + deletion threat + urgency"
+    },
+    {
+      "id": "phish_004_cyrillic_homoglyph",
+      "sender": "support@pаypal.com",
+      "subject": "Account Verification Required",
+      "body": "Please verify your PayPal account immediately. Click here to verify your information.",
+      "expectedScore": ">= 70",
+      "expectedLevel": "RED",
+      "reason": "Cyrillic 'а' instead of Latin 'a' in paypal (homoglyph attack)"
+    },
+    {
+      "id": "phish_005_punycode_domain",
+      "sender": "security@xn--80ak6aa92e.com",
+      "subject": "Security Alert",
+      "body": "Your account has been compromised. Click to secure your account immediately.",
+      "expectedScore": ">= 70",
+      "expectedLevel": "RED",
+      "reason": "Punycode/IDN domain (xn-- prefix indicates encoded Unicode)"
+    },
+    {
+      "id": "phish_006_greek_homoglyph",
+      "sender": "noreply@gοοgle.com",
+      "subject": "Google Account Security",
+      "body": "Unusual activity detected on your Google account. Verify now to prevent suspension.",
+      "expectedScore": ">= 70",
+      "expectedLevel": "RED",
+      "reason": "Greek omicron 'ο' instead of Latin 'o' in google (homoglyph)"
+    }
+  ],
+  "legitimate": [
+    {
+      "id": "legit_001_amazon",
+      "sender": "auto-confirm@amazon.com",
+      "subject": "Your Amazon order has shipped",
+      "body": "Hello, your order #123-456 has shipped. Track it here: https://amazon.com/track",
+      "expectedScore": "<= 30",
+      "expectedLevel": "GREEN",
+      "reason": "Whitelisted sender with normal shipping notification"
+    },
+    {
+      "id": "legit_002_chase",
+      "sender": "noreply@chase.com",
+      "subject": "Your monthly statement is ready",
+      "body": "Your Chase Bank statement for December 2024 is now available. Log in to your account to view and download your statement.",
+      "expectedScore": "<= 30",
+      "expectedLevel": "GREEN",
+      "reason": "Whitelisted sender with routine banking notification"
+    },
+    {
+      "id": "legit_003_google",
+      "sender": "no-reply@accounts.google.com",
+      "subject": "New sign-in from Chrome on Windows",
+      "body": "We noticed a new sign-in to your Google Account on Chrome, Windows. If this was you, you don't need to do anything.",
+      "expectedScore": "<= 30",
+      "expectedLevel": "GREEN",
+      "reason": "Whitelisted sender with security notification"
+    }
+  ]
+}
+

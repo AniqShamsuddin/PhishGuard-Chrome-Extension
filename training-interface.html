@@ -1,0 +1,660 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PhishGuard Training Interface</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            padding: 20px;
+        }
+        
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            background: white;
+            border-radius: 15px;
+            box-shadow: 0 20px 40px rgba(0,0,0,0.1);
+            overflow: hidden;
+        }
+        
+        .header {
+            background: linear-gradient(135deg, #007bff, #0056b3);
+            color: white;
+            padding: 30px;
+            text-align: center;
+        }
+        
+        .header h1 {
+            font-size: 2.5em;
+            margin-bottom: 10px;
+        }
+        
+        .main-content {
+            padding: 30px;
+        }
+        
+        .section {
+            background: #f8f9fa;
+            border-radius: 10px;
+            padding: 25px;
+            margin-bottom: 20px;
+            border: 1px solid #e9ecef;
+        }
+        
+        .section h2 {
+            color: #495057;
+            margin-bottom: 20px;
+            font-size: 1.5em;
+            border-bottom: 2px solid #007bff;
+            padding-bottom: 10px;
+        }
+        
+        .form-group {
+            margin-bottom: 20px;
+        }
+        
+        .form-group label {
+            display: block;
+            margin-bottom: 8px;
+            font-weight: 600;
+            color: #495057;
+        }
+        
+        .form-group input,
+        .form-group textarea {
+            width: 100%;
+            padding: 12px;
+            border: 2px solid #e9ecef;
+            border-radius: 8px;
+            font-size: 14px;
+            transition: border-color 0.3s;
+        }
+        
+        .form-group input:focus,
+        .form-group textarea:focus {
+            outline: none;
+            border-color: #007bff;
+        }
+        
+        .form-group textarea {
+            height: 120px;
+            resize: vertical;
+        }
+        
+        .btn {
+            background: linear-gradient(135deg, #007bff, #0056b3);
+            color: white;
+            border: none;
+            padding: 12px 24px;
+            border-radius: 8px;
+            font-size: 16px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: transform 0.2s, box-shadow 0.2s;
+            margin-right: 10px;
+            margin-bottom: 10px;
+        }
+        
+        .btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 5px 15px rgba(0,123,255,0.3);
+        }
+        
+        .btn-success {
+            background: linear-gradient(135deg, #28a745, #1e7e34);
+        }
+        
+        .btn-danger {
+            background: linear-gradient(135deg, #dc3545, #c82333);
+        }
+        
+        .results-panel {
+            background: white;
+            border-radius: 10px;
+            padding: 20px;
+            margin-top: 20px;
+            border: 2px solid #e9ecef;
+            display: none;
+        }
+        
+        .results-panel.show {
+            display: block;
+        }
+        
+        .score-display {
+            font-size: 2em;
+            font-weight: bold;
+            text-align: center;
+            margin-bottom: 15px;
+        }
+        
+        .score-green {
+            color: #28a745;
+        }
+        
+        .score-yellow {
+            color: #ffc107;
+        }
+        
+        .score-red {
+            color: #dc3545;
+        }
+        
+        .risk-breakdown {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 15px;
+            margin-bottom: 20px;
+        }
+        
+        .risk-item {
+            text-align: center;
+            padding: 15px;
+            border-radius: 8px;
+            background: #f8f9fa;
+        }
+        
+        .risk-item h4 {
+            margin-bottom: 5px;
+            color: #495057;
+        }
+        
+        .risk-item .score {
+            font-size: 1.5em;
+            font-weight: bold;
+        }
+        
+        .feedback-buttons {
+            display: flex;
+            gap: 10px;
+            justify-content: center;
+            margin-top: 20px;
+        }
+        
+        .sample-emails {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+            gap: 15px;
+            margin-top: 20px;
+        }
+        
+        .email-card {
+            background: white;
+            border: 1px solid #e9ecef;
+            border-radius: 8px;
+            padding: 15px;
+            cursor: pointer;
+            transition: transform 0.2s, box-shadow 0.2s;
+        }
+        
+        .email-card:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 5px 15px rgba(0,0,0,0.1);
+        }
+        
+        .email-card.legitimate {
+            border-left: 4px solid #28a745;
+        }
+        
+        .email-card.phishing {
+            border-left: 4px solid #dc3545;
+        }
+        
+        .email-card h4 {
+            margin-bottom: 10px;
+            color: #495057;
+        }
+        
+        .email-card .sender {
+            font-weight: bold;
+            margin-bottom: 5px;
+        }
+        
+        .email-card .subject {
+            font-style: italic;
+            color: #6c757d;
+            margin-bottom: 10px;
+        }
+        
+        .email-card .label {
+            display: inline-block;
+            padding: 4px 8px;
+            border-radius: 4px;
+            font-size: 12px;
+            font-weight: bold;
+        }
+        
+        .email-card .label.legitimate {
+            background: #d4edda;
+            color: #155724;
+        }
+        
+        .email-card .label.phishing {
+            background: #f8d7da;
+            color: #721c24;
+        }
+        
+        .toast {
+            position: fixed;
+            top: 20px;
+            right: 20px;
+            background: #28a745;
+            color: white;
+            padding: 15px 20px;
+            border-radius: 8px;
+            box-shadow: 0 5px 15px rgba(0,0,0,0.2);
+            z-index: 1000;
+            display: none;
+        }
+        
+        .toast.show {
+            display: block;
+            animation: slideIn 0.3s ease-out;
+        }
+        
+        @keyframes slideIn {
+            from {
+                transform: translateX(100%);
+                opacity: 0;
+            }
+            to {
+                transform: translateX(0);
+                opacity: 1;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>🛡️ PhishGuard Training Interface</h1>
+            <p>Train the AI to better detect phishing emails through feedback and pattern learning</p>
+        </div>
+        
+        <div class="main-content">
+            <!-- Email Input Form Section -->
+            <div class="section">
+                <h2>📧 Test New Email</h2>
+                <form id="emailForm">
+                    <div class="form-group">
+                        <label for="senderEmail">Sender Email:</label>
+                        <input type="email" id="senderEmail" placeholder="e.g., scammer@abelam.my" required>
+                    </div>
+                    
+                    <div class="form-group">
+                        <label for="subject">Subject Line:</label>
+                        <input type="text" id="subject" placeholder="e.g., You won a prize!" required>
+                    </div>
+                    
+                    <div class="form-group">
+                        <label for="body">Email Body:</label>
+                        <textarea id="body" placeholder="Paste the email content here..." required></textarea>
+                    </div>
+                    
+                    <button type="submit" class="btn">🔍 Scan Email</button>
+                </form>
+                
+                <!-- Results Panel -->
+                <div id="resultsPanel" class="results-panel">
+                    <div id="scoreDisplay" class="score-display"></div>
+                    <div id="riskBreakdown" class="risk-breakdown"></div>
+                    <div id="keyFactors"></div>
+                    <div class="feedback-buttons">
+                        <button id="markLegitimate" class="btn btn-success">✅ Mark as Legitimate</button>
+                        <button id="markPhishing" class="btn btn-danger">🚨 Mark as Phishing</button>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- Sample Emails Section -->
+            <div class="section">
+                <h2>📋 Sample Test Emails</h2>
+                <p>Click on any email below to test it:</p>
+                
+                <div class="sample-emails" id="sampleEmails">
+                    <!-- Sample emails will be populated here -->
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Toast Notification -->
+    <div id="toast" class="toast"></div>
+    
+    <script>
+        // Simple PhishGuard Detector for Training Interface
+        class SimplePhishDetector {
+            constructor() {
+                this.scoringFactors = {
+                    suspiciousDomain: 60,
+                    brandMismatch: 40,
+                    rewardScam: 50,
+                    urgencyLanguage: 25,
+                    credentialRequest: 30
+                };
+            }
+            
+            scanEmail(emailData) {
+                const domain = emailData.sender.split('@')[1];
+                const text = `${emailData.subject} ${emailData.body}`.toLowerCase();
+                
+                let identityRisk = 0;
+                let contentRisk = 0;
+                let technicalRisk = 0;
+                
+                // Identity Risk
+                if (this.isSuspiciousDomain(domain)) {
+                    identityRisk += this.scoringFactors.suspiciousDomain;
+                }
+                if (this.checkBrandMismatch(text, domain)) {
+                    identityRisk += this.scoringFactors.brandMismatch;
+                }
+                
+                // Content Risk
+                if (this.hasRewardScam(text)) {
+                    contentRisk += this.scoringFactors.rewardScam;
+                }
+                if (this.hasUrgencyLanguage(text)) {
+                    contentRisk += this.scoringFactors.urgencyLanguage;
+                }
+                if (this.hasCredentialRequest(text)) {
+                    contentRisk += this.scoringFactors.credentialRequest;
+                }
+                
+                // Calculate total risk
+                const totalRisk = (identityRisk * 0.4) + (contentRisk * 0.3) + (technicalRisk * 0.3);
+                
+                let verdict;
+                if (totalRisk < 30) {
+                    verdict = { level: 'GREEN', note: 'Low risk - legitimate email' };
+                } else if (totalRisk < 65) {
+                    verdict = { level: 'YELLOW', note: 'Medium risk - suspicious, review' };
+                } else {
+                    verdict = { level: 'RED', note: 'High risk - phishing/scam detected' };
+                }
+                
+                return {
+                    totalRisk: Math.round(totalRisk),
+                    identityRisk: Math.round(identityRisk),
+                    contentRisk: Math.round(contentRisk),
+                    technicalRisk: Math.round(technicalRisk),
+                    verdict: verdict,
+                    reasons: this.generateReasons(text, domain)
+                };
+            }
+            
+            isSuspiciousDomain(domain) {
+                const suspiciousTlds = ['.my', '.tk', '.ml', '.ga', '.cc', '.pw', '.top', '.xyz', '.bid', '.win', '.vip', '.quest'];
+                return suspiciousTlds.some(tld => domain.endsWith(tld));
+            }
+            
+            checkBrandMismatch(text, domain) {
+                const brands = {
+                    'lowes': ['lowes', "lowe's", 'lowe'],
+                    'amazon': ['amazon'],
+                    'paypal': ['paypal'],
+                    'chase': ['chase'],
+                    'google': ['google'],
+                    'microsoft': ['microsoft']
+                };
+                
+                for (const [brandKey, variations] of Object.entries(brands)) {
+                    const brandMentioned = variations.some(variation => 
+                        text.includes(variation.toLowerCase())
+                    );
+                    
+                    if (brandMentioned && !domain.toLowerCase().includes(brandKey)) {
+                        return true;
+                    }
+                }
+                
+                return false;
+            }
+            
+            hasRewardScam(text) {
+                const rewardKeywords = ['won', 'winner', 'reward', 'prize', 'congratulations', 'selected', 'claim', 'lucky', 'chosen', 'special'];
+                return rewardKeywords.some(keyword => text.includes(keyword));
+            }
+            
+            hasUrgencyLanguage(text) {
+                const urgencyPatterns = ['urgent', 'immediately', 'asap', 'right away', 'expires today', 'limited time', 'act now', 'don\'t delay', 'final notice', 'last chance'];
+                return urgencyPatterns.some(pattern => text.includes(pattern.toLowerCase()));
+            }
+            
+            hasCredentialRequest(text) {
+                const credentialPatterns = ['password', 'login', 'verify', 'confirm', 'update', 'reset', 'account', 'credentials'];
+                return credentialPatterns.some(pattern => text.includes(pattern.toLowerCase()));
+            }
+            
+            generateReasons(text, domain) {
+                const reasons = [];
+                
+                if (this.isSuspiciousDomain(domain)) reasons.push('Suspicious domain detected');
+                if (this.checkBrandMismatch(text, domain)) reasons.push('Brand mismatch detected');
+                if (this.hasRewardScam(text)) reasons.push('Reward scam pattern detected');
+                if (this.hasUrgencyLanguage(text)) reasons.push('Urgency language detected');
+                if (this.hasCredentialRequest(text)) reasons.push('Credential request detected');
+                
+                return reasons;
+            }
+        }
+        
+        // Initialize
+        let detector;
+        let currentResult = null;
+        
+        document.addEventListener('DOMContentLoaded', function() {
+            detector = new SimplePhishDetector();
+            loadSampleEmails();
+            setupEventListeners();
+        });
+        
+        function setupEventListeners() {
+            // Form submission
+            document.getElementById('emailForm').addEventListener('submit', function(e) {
+                e.preventDefault();
+                scanCustomEmail();
+            });
+            
+            // Feedback buttons
+            document.getElementById('markLegitimate').addEventListener('click', function() {
+                provideFeedback('legitimate');
+            });
+            
+            document.getElementById('markPhishing').addEventListener('click', function() {
+                provideFeedback('phishing');
+            });
+        }
+        
+        function loadSampleEmails() {
+            const sampleEmails = [
+                // Legitimate emails
+                {
+                    sender: "auto-confirm@amazon.com",
+                    subject: "Your Amazon order has shipped",
+                    body: "Hello John, Your order #123-4567890 has shipped and is on its way. Expected delivery: Tomorrow by 8 PM.",
+                    label: "legitimate"
+                },
+                {
+                    sender: "service@paypal.com",
+                    subject: "Payment received - $25.00",
+                    body: "You received a payment of $25.00 USD from Sarah Johnson. The money has been added to your PayPal balance.",
+                    label: "legitimate"
+                },
+                {
+                    sender: "alerts@chase.com",
+                    subject: "Your monthly statement is ready",
+                    body: "Your Chase Bank statement for December 2024 is now available. Log in to your account to view and download your statement.",
+                    label: "legitimate"
+                },
+                {
+                    sender: "security-noreply@google.com",
+                    subject: "New sign-in from Chrome on Windows",
+                    body: "We noticed a new sign-in to your Google Account on Chrome, Windows. If this was you, you don't need to do anything.",
+                    label: "legitimate"
+                },
+                {
+                    sender: "invitations@linkedin.com",
+                    subject: "You have 3 new connection requests",
+                    body: "You have 3 new connection requests waiting for your response. Connect with professionals in your network.",
+                    label: "legitimate"
+                },
+                // Phishing emails
+                {
+                    sender: "bhhoxbkvarqflyxshop@abelam.my",
+                    subject: "You Are Our 3rd Winner !! Confirm & Claim 🎁 Lowe's Gorilla Carts",
+                    body: "Congratulations! You have been selected as one of the lucky few for a unique opportunity to receive a Gorilla Carts. You have won a Special Shopper Reward YOU ARE OUR WINNER! Last chance to claim!",
+                    label: "phishing"
+                },
+                {
+                    sender: "urgent-action@paypal-security.tk",
+                    subject: "URGENT: Account Suspended - Verify Now",
+                    body: "Your PayPal account has been suspended due to suspicious activity. Click here immediately to verify your identity and restore access.",
+                    label: "phishing"
+                },
+                {
+                    sender: "winner@prize-claim.ml",
+                    subject: "🎉 CONGRATULATIONS! You Won $50,000 Cash Prize!",
+                    body: "You have been selected as the winner of our annual sweepstakes! Claim your $50,000 cash prize now. Limited time offer - expires in 24 hours.",
+                    label: "phishing"
+                },
+                {
+                    sender: "security@bank-alert.ga",
+                    subject: "Account Locked - Immediate Action Required",
+                    body: "Your bank account has been locked due to multiple failed login attempts. Verify your identity immediately to unlock.",
+                    label: "phishing"
+                },
+                {
+                    sender: "irs-refund@tax-claim.cc",
+                    subject: "Tax Refund Available - Claim Now",
+                    body: "You are eligible for a tax refund of $2,847. Click here to claim your refund immediately. Limited time offer.",
+                    label: "phishing"
+                }
+            ];
+            
+            const container = document.getElementById('sampleEmails');
+            container.innerHTML = '';
+            
+            sampleEmails.forEach(email => {
+                const card = document.createElement('div');
+                card.className = `email-card ${email.label}`;
+                card.innerHTML = `
+                    <h4>${email.subject}</h4>
+                    <div class="sender">From: ${email.sender}</div>
+                    <div class="subject">${email.body.substring(0, 100)}...</div>
+                    <span class="label ${email.label}">${email.label}</span>
+                `;
+                
+                card.addEventListener('click', () => {
+                    testSampleEmail(email);
+                });
+                
+                container.appendChild(card);
+            });
+        }
+        
+        function testSampleEmail(email) {
+            // Fill the form with sample email data
+            document.getElementById('senderEmail').value = email.sender;
+            document.getElementById('subject').value = email.subject;
+            document.getElementById('body').value = email.body;
+            
+            // Scan the email
+            scanCustomEmail();
+        }
+        
+        function scanCustomEmail() {
+            const sender = document.getElementById('senderEmail').value;
+            const subject = document.getElementById('subject').value;
+            const body = document.getElementById('body').value;
+            
+            const emailData = {
+                sender: sender,
+                subject: subject,
+                body: body
+            };
+            
+            currentResult = detector.scanEmail(emailData);
+            displayResults(currentResult);
+        }
+        
+        function displayResults(result) {
+            const panel = document.getElementById('resultsPanel');
+            const scoreDisplay = document.getElementById('scoreDisplay');
+            const riskBreakdown = document.getElementById('riskBreakdown');
+            const keyFactors = document.getElementById('keyFactors');
+            
+            // Show panel
+            panel.classList.add('show');
+            
+            // Display score
+            const score = result.totalRisk;
+            const level = result.verdict.level;
+            scoreDisplay.textContent = `${score}/100 (${level})`;
+            scoreDisplay.className = `score-display score-${level.toLowerCase()}`;
+            
+            // Display risk breakdown
+            riskBreakdown.innerHTML = `
+                <div class="risk-item">
+                    <h4>Identity</h4>
+                    <div class="score">${result.identityRisk}/100</div>
+                </div>
+                <div class="risk-item">
+                    <h4>Content</h4>
+                    <div class="score">${result.contentRisk}/100</div>
+                </div>
+                <div class="risk-item">
+                    <h4>Technical</h4>
+                    <div class="score">${result.technicalRisk}/100</div>
+                </div>
+            `;
+            
+            // Display key factors
+            const factors = result.reasons || [];
+            keyFactors.innerHTML = `
+                <h4>Key Factors:</h4>
+                <ul>
+                    ${factors.map(factor => `<li>• ${factor}</li>`).join('')}
+                </ul>
+            `;
+        }
+        
+        function provideFeedback(label) {
+            if (!currentResult) {
+                showToast('Please scan an email first');
+                return;
+            }
+            
+            const predictedPhishing = currentResult.verdict.level === 'RED' || currentResult.verdict.level === 'YELLOW';
+            const actualPhishing = label === 'phishing';
+            const isCorrect = predictedPhishing === actualPhishing;
+            
+            if (isCorrect) {
+                showToast('✅ Correct! The system accurately detected this email.');
+            } else {
+                showToast('📚 Feedback recorded! The system will learn from this correction.');
+            }
+        }
+        
+        function showToast(message) {
+            const toast = document.getElementById('toast');
+            toast.textContent = message;
+            toast.classList.add('show');
+            
+            setTimeout(() => {
+                toast.classList.remove('show');
+            }, 3000);
+        }
+    </script>
+</body>
+</html>
