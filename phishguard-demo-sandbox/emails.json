@@ -1,0 +1,92 @@
+[
+  {
+    "id": "legit_github_google_linked",
+    "label": "Legitimate",
+    "fromName": "GitHub",
+    "fromEmail": "noreply@github.com",
+    "subject": "[GitHub] A Google identity was just linked to your GitHub account.",
+    "body": "Hey there,\n\nA new Google social identity was just linked to your GitHub account. If you did not initiate this action, review your security log and remove it.\n\nView security log: https://github.com/settings/security-log\n\nThanks,\nThe GitHub Team\n\nYou're receiving this email because a social identity was added to your account.\nUnsubscribe: https://github.com/notifications/unsubscribe",
+    "expected": "Safe"
+  },
+  {
+    "id": "legit_google_security_alert",
+    "label": "Legitimate",
+    "fromName": "Google",
+    "fromEmail": "no-reply@accounts.google.com",
+    "subject": "Security alert for your Google Account",
+    "body": "We noticed a new sign-in to your Google Account. If this was you, you don\u2019t need to do anything. If not, you can secure your account.\n\nCheck activity: https://accounts.google.com/AccountChooser\n\nTip: Google will never ask for your password or verification code in an email.\n",
+    "expected": "Safe"
+  },
+  {
+    "id": "legit_redfin_listings",
+    "label": "Legitimate",
+    "fromName": "Redfin",
+    "fromEmail": "listings@redfin.com",
+    "subject": "New in Dallas: 3444 Oak Creek Cir and 15 more updates",
+    "body": "New listings matching your search.\n\nView 3444 Oak Creek Cir: https://www.redfin.com/TX/Dallas/3444-Oak-Creek-Cir-75204/home/123456\nView more homes: https://www.redfin.com/city/30794/TX/Dallas\nManage alerts: https://www.redfin.com/settings/alerts\nUnsubscribe: https://www.redfin.com/email/unsubscribe",
+    "expected": "Safe"
+  },
+  {
+    "id": "legit_venmo_rewards",
+    "label": "Legitimate",
+    "fromName": "Venmo",
+    "fromEmail": "venmo@email.venmo.com",
+    "subject": "Warm up with Venmo rewards \ud83d\udc4b",
+    "body": "Cool weather. Cooler rewards.\n\nExplore rewards: https://venmo.com/rewards\nManage preferences: https://venmo.com/settings/notifications\nUnsubscribe: https://venmo.com/unsubscribe",
+    "expected": "Safe"
+  },
+  {
+    "id": "legit_robinhood_newsletter",
+    "label": "Legitimate",
+    "fromName": "Robinhood",
+    "fromEmail": "noreply@robinhood.com",
+    "subject": "Catch up on Robinhood Ventures",
+    "body": "Explore Robinhood Ventures.\n\nWatch now: https://robinhood.com/learn/ventures\nUnsubscribe: https://robinhood.com/unsubscribe",
+    "expected": "Safe"
+  },
+  {
+    "id": "phish_microsoft_reset",
+    "label": "Phishing",
+    "fromName": "Microsoft Support",
+    "fromEmail": "support@m1crosoft-security-alerts.com",
+    "subject": "Microsoft: Password Reset Required Immediately",
+    "body": "Unusual sign-in attempt detected. Your account will be suspended in 2 hours.\n\nVerify your account now: http://microsoft.verify-login-security.xyz/reset\n\nFailure to verify will lock your mailbox.",
+    "expected": "High Risk"
+  },
+  {
+    "id": "phish_chase_statement",
+    "label": "Phishing",
+    "fromName": "Chase",
+    "fromEmail": "no.reply.alerts@chase-security.live",
+    "subject": "Your credit card statement is available",
+    "body": "Your statement is ready. Please confirm your identity to view it.\n\nView statement: https://chase-security.live/login\n",
+    "expected": "High Risk"
+  },
+  {
+    "id": "phish_ip_tv",
+    "label": "Spam/Scam",
+    "fromName": "TV Access",
+    "fromEmail": "u6mde6s8s3@a3x2.u6mde6s8s3.us",
+    "subject": "Unlock 10,000+ Live Channels Today! #6632108552",
+    "body": "Unlock the Power of IPTV. Stream live TV, sports, movies, and series.\n\nGet premium IPTV now: http://u6mde6s8s3.us/offer\n",
+    "expected": "High Risk"
+  },
+  {
+    "id": "phish_invoice_attachment",
+    "label": "Phishing",
+    "fromName": "DocuSign",
+    "fromEmail": "billing@docusign-invoice.com",
+    "subject": "DocuSign: Invoice attached - Action required",
+    "body": "Please review the attached invoice and sign today.\n\nOpen attachment: invoice_2026-03-02.html\nOr view online: http://docusign-invoice.com.secure-sign.top/open\n",
+    "expected": "High Risk"
+  },
+  {
+    "id": "phish_gift_card",
+    "label": "Phishing",
+    "fromName": "Amazon Rewards",
+    "fromEmail": "rewards@amazon-giftcard-team.top",
+    "subject": "You won a $500 gift card!",
+    "body": "Congratulations! Claim your gift card now.\n\nClaim: http://amazon-giftcard-team.top/claim\n",
+    "expected": "High Risk"
+  }
+]

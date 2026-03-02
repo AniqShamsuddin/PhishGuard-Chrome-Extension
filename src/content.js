@@ -1,15 +1,12 @@
 // PhishGuard Chrome Extension - Content Script
 // Clean Production Version
 
-console.log('🛡️ PhishGuard: Loading content script - v8 (better legit newsletter handling + IPTV detection + gibberish domains fix)');
-
-const PHISHGUARD_VERSION = 'v8';
+console.log('🛡️ PhishGuard: Loading content script - v7 (legit-gated scoring: deemphasize content for legitimate senders)');
 
 class SimplePhishDetector {
   constructor() {
     this.reputationData = { senders: {}, lastCleanup: Date.now() };
     this.processingEmails = new Set();
-    this.version = PHISHGUARD_VERSION;
     this.loadReputationData();
     this.startMonitoring();
     console.log('🛡️ PhishGuard: SimplePhishDetector initialized');
@@ -39,10 +36,9 @@ class SimplePhishDetector {
         sender: 'unknown@unknown.com',
         from_domain: null, subject: '', body: '', urls: [], attachments: [],
         dmarc_aligned: null, dkim_pass: null, spf_pass: null,
-      verified_sender: false, gmail_unsubscribe_ui: false,
         is_lookalike: false, suspiciousDomain: false, brandMismatch: false,
         risky_tld: false, has_credential_request: false, has_urgency_language: false,
-        has_reward_scam: false, has_iptv_spam: false, has_dangerous_attachment: false, has_macros_doc: false,
+        has_reward_scam: false, has_dangerous_attachment: false, has_macros_doc: false,
         link_brand_mismatch: false, seen_count: 0, domain_age_days: null
       };
     }
@@ -101,41 +97,86 @@ class SimplePhishDetector {
   }
 
   // Decision function based on total risk score
+  // Decision function based on total risk score
   decide(totalRisk, evidence = null) {
     // Produce ONE "final risk score" used everywhere (UI, reputation, thresholds)
     let adjustedRisk = Number(totalRisk) || 0;
+    const e = evidence || {};
 
-    // Reputation-based trust (only when there are NO strong phishing signals)
-    const noHighConfidenceSignals = evidence && !(
-      evidence.has_reward_scam ||
-      evidence.has_iptv_spam ||
-      evidence.has_credential_request ||
-      evidence.suspiciousDomain ||
-      evidence.is_lookalike ||
-      this.isGibberishDomain(evidence.from_domain) ||
-      evidence.link_brand_mismatch ||
-      evidence.has_dangerous_attachment ||
-      evidence.has_macros_doc
-    );
+    const urlCount = Array.isArray(e.urls) ? e.urls.length : 0;
+    const align = (typeof e.link_alignment === 'number') ? e.link_alignment : 0;
+    const ext = (typeof e.external_link_count === 'number') ? e.external_link_count : 0;
+    const mismatchRatio = (typeof e.link_mismatch_ratio === 'number') ? e.link_mismatch_ratio : 0;
 
-    if (evidence && noHighConfidenceSignals) {
-      const msgCount = evidence.sender_message_count || evidence.seen_count || 0;
-      const cleanRate = typeof evidence.sender_clean_rate === 'number' ? evidence.sender_clean_rate : 0;
-      const firstSeenDays = evidence.first_seen_days_ago || 0;
+    const identityRedFlags =
+      Boolean(e.suspiciousDomain) ||
+      Boolean(e.is_lookalike) ||
+      Boolean(e.risky_tld) ||
+      this.isGibberishDomain(e.from_domain);
 
-      // Only trust senders you have personally seen many times AND were clean
-      if (msgCount >= 10 && cleanRate >= 0.95 && firstSeenDays >= 30) {
-        const trustMultiplier = 0.85; // 15% reduction (conservative)
-        adjustedRisk = adjustedRisk * trustMultiplier;
+    // Legitimacy score: if strong legitimacy signals are present, we should be less sensitive
+    // to normal marketing/security language and expected tracking links.
+    let legitScore = 0;
+    if (e.verified_sender === true) legitScore += 3;
+    if (e.gmail_unsubscribe_ui === true) legitScore += 2;
+    if (!identityRedFlags && align >= 0.75) legitScore += 2;
+
+    const msgCount = e.sender_message_count || e.seen_count || 0;
+    const cleanRate = typeof e.sender_clean_rate === 'number' ? e.sender_clean_rate : 0;
+    if (msgCount >= 3 && cleanRate >= 0.9) legitScore += 2;
+
+    // Mild boost: aligned links + low mismatch and no identity red flags
+    if (!identityRedFlags && align >= 0.6 && mismatchRatio < 0.65) legitScore += 1;
+
+    const likelyLegit = (legitScore >= 3) && !identityRedFlags;
+
+    // "Obvious scam/phishing" signals where we should take content seriously even if the sender looks legit
+    const obviousScam =
+      Boolean(e.has_dangerous_attachment) ||
+      Boolean(e.has_macros_doc) ||
+      (Boolean(e.has_adult_spam) && urlCount > 0) ||
+      (Boolean(e.has_pharma_spam) && urlCount > 0 && (identityRedFlags || Boolean(e.suspiciousDomain))) ||
+      (Boolean(e.has_credential_request) && urlCount > 0 && (
+        identityRedFlags ||
+        Boolean(e.suspiciousDomain) ||
+        mismatchRatio >= 0.75 ||
+        (align > 0 && align < 0.35 && ext >= 3)
+      ));
+
+    // If we believe it's legitimate AND there are no obvious scam signals,
+    // dampen risk and cap it below RED. This addresses newsletters/marketing/security notices.
+    if (likelyLegit && !obviousScam) {
+      adjustedRisk = adjustedRisk * 0.55;
+
+      // Link mismatch alone shouldn't make legit senders RED (tracking/asset domains are common)
+      // Keep within GREEN/YELLOW unless other strong signals appear.
+      adjustedRisk = Math.min(adjustedRisk, 49);
+    } else {
+      // Reputation-based trust (only when there are NO strong phishing signals)
+      const noHighConfidenceSignals = evidence && !(
+        e.has_reward_scam ||
+        e.has_credential_request ||
+        e.suspiciousDomain ||
+        e.is_lookalike ||
+        this.isGibberishDomain(e.from_domain) ||
+        e.has_dangerous_attachment ||
+        e.has_macros_doc ||
+        e.has_adult_spam ||
+        e.has_pharma_spam
+      );
+
+      if (evidence && noHighConfidenceSignals) {
+        const firstSeenDays = e.first_seen_days_ago || 0;
+
+        // Only trust senders you have personally seen many times AND were clean
+        if (msgCount >= 10 && cleanRate >= 0.95 && firstSeenDays >= 30) {
+          adjustedRisk = adjustedRisk * 0.85; // 15% reduction (conservative)
+        }
       }
     }
 
-    // Safety floors (apply AFTER any trust reduction)
-    if (evidence) {
-      if (evidence.suspiciousDomain === true && adjustedRisk < 40) adjustedRisk = 40; // never GREEN
-      if ((evidence.has_reward_scam || evidence.has_credential_request || evidence.has_iptv_spam) && (evidence.urls || []).length > 0 && adjustedRisk < 65) adjustedRisk = 65;
-      if (this.isGibberishDomain(evidence.from_domain) && adjustedRisk < 65) adjustedRisk = 65;
-    }
+    // If obvious scam signals exist, ensure we don't under-score it.
+    if (obviousScam) adjustedRisk = Math.min(100, adjustedRisk + 25);
 
     // Risk thresholds (match UI + reputation logic)
     if (adjustedRisk < 30) return { level: "GREEN", note: "Low risk - likely legitimate", adjustedRisk };
@@ -188,13 +229,13 @@ class SimplePhishDetector {
       console.log('🔐 [scoreIdentity] -8 for Gmail verified sender');
     }
 
-    // Gmail unsubscribe UI is a strong legitimacy signal for bulk senders
+    // Gmail UI "Unsubscribe" link near header - strong legitimacy signal
     if (evidence.gmail_unsubscribe_ui === true) {
-      risk = Math.max(0, risk - 3);
-      console.log('🔐 [scoreIdentity] -3 for Gmail Unsubscribe UI');
+      risk = Math.max(0, risk - 5);
+      console.log('🔐 [scoreIdentity] -5 for Gmail unsubscribe UI');
     }
 
-// Domain intelligence
+    // Domain intelligence
     if (evidence.is_lookalike === true) {
       risk += 50; // Increased from 35 for homoglyph attacks
       console.log('🔐 [scoreIdentity] +50 for lookalike/homoglyph domain');
@@ -208,8 +249,8 @@ class SimplePhishDetector {
       console.log('🔐 [scoreIdentity] +70 for gibberish domain');
     }
     if (evidence.brandMismatch === true) {
-      risk += 40; // High penalty for brand impersonation
-      console.log('🔐 [scoreIdentity] +40 for brand mismatch');
+      risk += 20; // Penalty for brand impersonation
+      console.log('🔐 [scoreIdentity] +20 for brand mismatch');
     }
     if (evidence.risky_tld === true) {
       risk += 15;
@@ -285,16 +326,6 @@ class SimplePhishDetector {
         risk += 10;
         console.log('📝 [scoreContent] +10 for pharma/weight-loss spam with link');
       }
-    
-    // IPTV / piracy spam (commonly malicious or scammy)
-    if (evidence.has_iptv_spam === true) {
-      risk += 35;
-      console.log('📝 [scoreContent] +35 for IPTV spam content');
-      if ((evidence.urls || []).length > 0) {
-        risk += 15;
-        console.log('📝 [scoreContent] +15 for IPTV spam with link');
-      }
-    }
     }
     
     // Scam-specific patterns
@@ -406,7 +437,7 @@ class SimplePhishDetector {
 
     const linkAlignment = (typeof evidence.link_alignment === 'number') ? evidence.link_alignment : 0;
     const externalLinkCount = (typeof evidence.external_link_count === 'number') ? evidence.external_link_count : 0;
-    const isVerified = evidence.verified_sender === true;
+    const isVerified = (evidence.verified_sender === true) || (evidence.gmail_unsubscribe_ui === true);
 
     // Many legitimate marketing emails are image-heavy and appear "short" in textContent.
     // Only treat "link-only" as risky when the links are mostly external/mismatched.
@@ -459,36 +490,78 @@ class SimplePhishDetector {
 // - suspicious identity/context (domain issues, lookalike, brand/link mismatch, etc.)
 if (evidence.has_credential_request && urlCount > 0) {
   const align = (typeof evidence.link_alignment === 'number') ? evidence.link_alignment : 0;
+  const ext = (typeof evidence.external_link_count === 'number') ? evidence.external_link_count : 0;
 
-  // Treat verified senders and known-good senders as strong legitimacy signals.
-  const strongLegit = Boolean(evidence.verified_sender) || Boolean(evidence.gmail_unsubscribe_ui) || this.isTrustedEmailSender(evidence) || likelyLegit;
+  const strongLegit = Boolean(evidence.verified_sender) ||
+                      Boolean(evidence.gmail_unsubscribe_ui) ||
+                      this.isTrustedEmailSender(evidence) ||
+                      likelyLegit;
+
+  const freeProvider = this.isFreeEmailProvider(evidence.from_domain || '');
+
+  const mismatchRatio = (typeof evidence.link_mismatch_ratio === 'number') ? evidence.link_mismatch_ratio : 0;
+  const suspiciousLinking = (mismatchRatio >= 0.75) || (align > 0 && align < 0.35 && ext >= 3);
 
   const suspiciousContext =
     evidence.suspiciousDomain ||
     evidence.brandMismatch ||
     evidence.is_lookalike ||
+    evidence.risky_tld ||
+    freeProvider ||
     this.isGibberishDomain(evidence.from_domain) ||
-    evidence.link_brand_mismatch;
+    suspiciousLinking;
 
-  // For verified / trusted senders, do NOT use low alignment alone as a reason to hard-fail
-  // (marketing emails often include many tracking/cdn links).
+  // For verified / newsletter-validated senders, do NOT hard-fail on "credential" wording alone.
   if (strongLegit && !suspiciousContext) {
     console.log('✅ Skipping credential hard rule: strong legit sender');
   } else {
-    // For non-verified senders, weak alignment can contribute to suspicious context
-    const weakAlignment = align > 0 ? (align < 0.35) : false;
-    if (suspiciousContext || weakAlignment) {
+    // Hard-fail when there's any identity/context suspicion
+    if (suspiciousContext) {
       console.log('🚨 HARD RULE TRIGGERED: Credential request + link (suspicious context)');
       rules.push("CRITICAL: Credential request with link detected");
+    } else {
+      // Fallback: extremely low alignment + many external links (common phishing pattern)
+      const veryLowAlign = (align > 0 && align < 0.25 && ext >= 3);
+      if (veryLowAlign) {
+        console.log('🚨 HARD RULE TRIGGERED: Credential request + link (very low alignment)');
+        rules.push("CRITICAL: Credential request with link detected");
+      }
     }
   }
 }
 
 
     // CRITICAL: Reward scam with link (most scams include a claim link)
+    // Reduce false positives: only hard-fail when NOT likely legit AND there is suspicious context.
     if (evidence.has_reward_scam && urlCount > 0) {
-      console.log('🚨 HARD RULE TRIGGERED: Reward scam + link');
-      rules.push("CRITICAL: Reward scam with link detected");
+      const align = (typeof evidence.link_alignment === 'number') ? evidence.link_alignment : 0;
+      const ext = (typeof evidence.external_link_count === 'number') ? evidence.external_link_count : 0;
+    
+      const strongLegit = likelyLegit ||
+                          Boolean(evidence.verified_sender) ||
+                          Boolean(evidence.gmail_unsubscribe_ui) ||
+                          this.isTrustedEmailSender(evidence);
+    
+      const mismatchRatio = (typeof evidence.link_mismatch_ratio === 'number') ? evidence.link_mismatch_ratio : 0;
+      const suspiciousLinking = (mismatchRatio >= 0.75) || (align > 0 && align < 0.35 && ext >= 3);
+
+      const suspiciousContext =
+        evidence.suspiciousDomain ||
+        evidence.brandMismatch ||
+        evidence.is_lookalike ||
+        evidence.risky_tld ||
+        this.isGibberishDomain(evidence.from_domain) ||
+        this.isFreeEmailProvider(evidence.from_domain || '') ||
+        suspiciousLinking;
+    
+      const veryLowAlign = (align > 0 && align < 0.25 && ext >= 3);
+    
+      if (!strongLegit && (suspiciousContext || veryLowAlign)) {
+        console.log('🚨 HARD RULE TRIGGERED: Reward scam + suspicious context + link');
+        rules.push("CRITICAL: Reward scam with link detected");
+      } else {
+        console.log('✅ Skipping reward hard rule: likely legit marketing/rewards email');
+      }
     }
 
     // CRITICAL: Adult/dating spam with link (very high likelihood of malicious redirects)
@@ -496,13 +569,6 @@ if (evidence.has_credential_request && urlCount > 0) {
       console.log('🚨 HARD RULE TRIGGERED: Adult/dating spam + link');
       rules.push("CRITICAL: Adult/dating spam with link detected");
     }
-
-    // CRITICAL: IPTV spam with link (commonly malicious redirects / scams)
-    if (evidence.has_iptv_spam && urlCount > 0 && !likelyLegit) {
-      console.log('🚨 HARD RULE TRIGGERED: IPTV spam + link');
-      rules.push("CRITICAL: IPTV spam with link detected");
-    }
-
 
     // CRITICAL: Pharma/weight-loss spam from untrusted domain with link
     if (evidence.has_pharma_spam && urlCount > 0 &&
@@ -602,10 +668,6 @@ if (evidence.has_credential_request && urlCount > 0) {
 
     if (evidence.has_adult_spam) reasons.push('Adult/dating spam content detected');
     if (evidence.has_pharma_spam) reasons.push('Pharma/weight-loss spam content detected');
-    if (evidence.has_iptv_spam) reasons.push('IPTV spam/piracy marketing detected');
-
-    if (evidence.verified_sender) reasons.push('Gmail verified sender');
-    if (evidence.gmail_unsubscribe_ui) reasons.push('Gmail Unsubscribe UI present');
 
     if (evidence.via_domain) reasons.push(`Sent via ${evidence.via_domain}`);
 
@@ -765,6 +827,15 @@ if (evidence.has_credential_request && urlCount > 0) {
     return parts.slice(-2).join('.');
   }
 
+isFreeEmailProvider(domain) {
+  const d = this.baseDomain(String(domain || '').toLowerCase());
+  const free = new Set([
+    'gmail.com', 'outlook.com', 'hotmail.com', 'live.com', 'yahoo.com', 'aol.com',
+    'icloud.com', 'me.com', 'protonmail.com', 'pm.me'
+  ]);
+  return free.has(d);
+}
+
   computeLinkAlignment(urls, senderBase) {
     const sBase = String(senderBase || '').toLowerCase();
     if (!Array.isArray(urls) || urls.length === 0 || !sBase) return 0;
@@ -777,7 +848,6 @@ if (evidence.has_credential_request && urlCount > 0) {
       'emltrk.com', 'mktoweb.com', 'marketo.com', 'campaign-archive.com',
       'constantcontact.com', 'cmail19.com', 'googleusercontent.com',
       'googleapis.com',
-      'google.com',
       'gstatic.com',
       'cloudfront.net',
       'amazonaws.com',
@@ -793,7 +863,9 @@ if (evidence.has_credential_request && urlCount > 0) {
       'cdn.jsdelivr.net',
       'cdn.shopify.com',
       'imgix.net',
-      'cloudinary.com'
+      'cloudinary.com',
+      'githubusercontent.com',
+      'githubassets.com'
     ];
 
     for (const u of urls) {
@@ -824,7 +896,6 @@ if (evidence.has_credential_request && urlCount > 0) {
       'emltrk.com', 'mktoweb.com', 'marketo.com', 'campaign-archive.com',
       'constantcontact.com', 'cmail19.com', 'googleusercontent.com',
       'googleapis.com',
-      'google.com',
       'gstatic.com',
       'cloudfront.net',
       'amazonaws.com',
@@ -840,7 +911,9 @@ if (evidence.has_credential_request && urlCount > 0) {
       'cdn.jsdelivr.net',
       'cdn.shopify.com',
       'imgix.net',
-      'cloudinary.com'
+      'cloudinary.com',
+      'githubusercontent.com',
+      'githubassets.com'
     ];
 
     let external = 0;
@@ -861,20 +934,74 @@ if (evidence.has_credential_request && urlCount > 0) {
     return external;
   }
 
+  getAffiliateBases(senderBase) {
+    const b = String(senderBase || '').toLowerCase();
+    const map = {
+      'github.com': ['github.com', 'githubassets.com', 'githubusercontent.com', 'githubapp.com'],
+      'google.com': ['google.com', 'gstatic.com', 'googleusercontent.com', 'googleapis.com'],
+      'venmo.com': ['venmo.com', 'paypal.com'],
+      'redfin.com': ['redfin.com', 'redf.in', 'redfinmail.com', 'redfinemail.com']
+    };
+    return map[b] || [b];
+  }
+
+  computeLinkMismatch(urls, senderBase) {
+    const sBase = String(senderBase || '').toLowerCase();
+    if (!Array.isArray(urls) || urls.length === 0 || !sBase) {
+      return { considered: 0, mismatched: 0, ratio: 0 };
+    }
+
+    const affiliates = this.getAffiliateBases(sBase);
+
+    const neutral = [
+      'list-manage.com', 'mailchimp.com', 'sendgrid.net', 'sgmail.com',
+      'emltrk.com', 'mktoweb.com', 'marketo.com', 'campaign-archive.com',
+      'constantcontact.com', 'cmail19.com', 'googleusercontent.com',
+      'googleapis.com', 'gstatic.com', 'cloudfront.net', 'amazonaws.com',
+      'akamaized.net', 'akamaihd.net', 'doubleclick.net', 'googlesyndication.com',
+      'google-analytics.com', 'analytics.google.com', 'fbcdn.net', 'twimg.com',
+      'licdn.com', 'cdn.jsdelivr.net', 'cdn.shopify.com', 'imgix.net',
+      'cloudinary.com'
+    ];
+
+    let considered = 0;
+    let mismatched = 0;
+
+    for (const u of urls) {
+      try {
+        const urlObj = new URL(u);
+        const host = urlObj.hostname.toLowerCase();
+        if (!host) continue;
+
+        // Ignore neutral CDN/analytics domains for mismatch detection
+        if (neutral.some(n => host.endsWith(n))) continue;
+
+        const b = this.baseDomain(host);
+        if (!b) continue;
+
+        considered += 1;
+
+        const aligned = (b === sBase) || affiliates.includes(b);
+        if (!aligned) mismatched += 1;
+      } catch {
+        // ignore
+      }
+    }
+
+    const ratio = considered ? (mismatched / considered) : 0;
+    return { considered, mismatched, ratio };
+  }
+
   isVerifiedSender(element) {
     try {
       const root = element || document;
 
-      // Gmail shows a blue check with tooltip/aria-label like "Verified" or "Verified sender"
+      // Gmail shows a blue check with tooltip/aria-label like "Verified"
       const verifiedEl =
         root.querySelector('[aria-label*="Verified"]') ||
-        root.querySelector('[aria-label*="Verified sender"]') ||
         root.querySelector('[data-tooltip*="Verified"]') ||
-        root.querySelector('svg[aria-label*="Verified"]') ||
         document.querySelector('[aria-label*="Verified"]') ||
-        document.querySelector('[aria-label*="Verified sender"]') ||
-        document.querySelector('[data-tooltip*="Verified"]') ||
-        document.querySelector('svg[aria-label*="Verified"]');
+        document.querySelector('[data-tooltip*="Verified"]');
 
       return Boolean(verifiedEl);
     } catch {
@@ -882,48 +1009,50 @@ if (evidence.has_credential_request && urlCount > 0) {
     }
   }
 
-  hasGmailUnsubscribeUi() {
-    try {
-      // Gmail renders an "Unsubscribe" control near the subject/sender row for many legitimate bulk senders.
-      // This is a strong legitimacy signal and should reduce false positives for newsletters.
-      const el =
-        document.querySelector('[data-tooltip="Unsubscribe"]') ||
-        document.querySelector('[aria-label="Unsubscribe"]') ||
-        document.querySelector('span[role="link"][data-tooltip*="Unsubscribe"]') ||
-        Array.from(document.querySelectorAll('span, a, div')).find(n =>
-          (n.textContent || '').trim().toLowerCase() === 'unsubscribe'
-        );
-      return Boolean(el);
-    } catch {
-      return false;
+hasGmailUnsubscribeUI(element) {
+  try {
+    // Gmail shows an "Unsubscribe" link near the sender header for recognized bulk senders.
+    // This is a strong legitimacy signal (different from an "unsubscribe" footer inside the body).
+    const root = document.querySelector('div[role="main"]') || document.body;
+    const candidates = Array.from(root.querySelectorAll('a, span[role="link"], div[role="link"], button'));
+    for (const el of candidates) {
+      const txt = (el.textContent || '').trim().toLowerCase();
+      if (txt !== 'unsubscribe') continue;
+      const rect = el.getBoundingClientRect();
+      if (rect && rect.width > 0 && rect.height > 0 && rect.top >= 0 && rect.top < 280) {
+        return true;
+      }
     }
-  }
-  isLikelyLegitSender(evidence) {
-    if (!evidence) return false;
-
-    if (evidence.verified_sender === true) return true;
-
-    // Gmail's built-in Unsubscribe UI is a strong signal of a legitimate bulk sender.
-    if (evidence.gmail_unsubscribe_ui === true) {
-      const noIdentityRedFlags = !(evidence.suspiciousDomain || evidence.is_lookalike || this.isGibberishDomain(evidence.from_domain) || evidence.risky_tld);
-      const linkAlignment = (typeof evidence.link_alignment === 'number') ? evidence.link_alignment : 0;
-      if (noIdentityRedFlags && linkAlignment >= 0.4) return true;
-    }
-
-    const senderBase = evidence.sender_base_domain || this.baseDomain(evidence.from_domain || '');
-    const linkAlignment = (typeof evidence.link_alignment === 'number') ? evidence.link_alignment : 0;
-
-    // If you've seen the sender before and it was consistently clean
-    const msgCount = evidence.sender_message_count || evidence.seen_count || 0;
-    const cleanRate = typeof evidence.sender_clean_rate === 'number' ? evidence.sender_clean_rate : 0;
-    if (msgCount >= 3 && cleanRate >= 0.9) return true;
-
-    // If links overwhelmingly align with sender base domain and there are no strong identity red flags
-    const noIdentityRedFlags = !(evidence.suspiciousDomain || evidence.is_lookalike || this.isGibberishDomain(evidence.from_domain) || evidence.risky_tld);
-    if (noIdentityRedFlags && senderBase && linkAlignment >= 0.8) return true;
-
+    return false;
+  } catch {
     return false;
   }
+}
+isLikelyLegitSender(evidence) {
+  if (!evidence) return false;
+
+  if (evidence.verified_sender === true) return true;
+
+  const senderBase = evidence.sender_base_domain || this.baseDomain(evidence.from_domain || '');
+  const linkAlignment = (typeof evidence.link_alignment === 'number') ? evidence.link_alignment : 0;
+  const mismatchRatio = (typeof evidence.link_mismatch_ratio === 'number') ? evidence.link_mismatch_ratio : 0;
+
+  const noIdentityRedFlags = !(evidence.suspiciousDomain || evidence.is_lookalike || this.isGibberishDomain(evidence.from_domain) || evidence.risky_tld);
+
+  // Gmail UI "Unsubscribe" link near header is a strong signal of a legitimate bulk sender
+  if (evidence.gmail_unsubscribe_ui === true && noIdentityRedFlags && linkAlignment >= 0.45 && mismatchRatio < 0.75) return true;
+
+  // If you've seen the sender before and it was consistently clean
+  const msgCount = evidence.sender_message_count || evidence.seen_count || 0;
+  const cleanRate = typeof evidence.sender_clean_rate === 'number' ? evidence.sender_clean_rate : 0;
+  if (msgCount >= 3 && cleanRate >= 0.9) return true;
+
+  // If links overwhelmingly align with sender base domain and there are no strong identity red flags
+  if (noIdentityRedFlags && senderBase && linkAlignment >= 0.8 && mismatchRatio < 0.75) return true;
+
+  return false;
+}
+
 
   // Email data extraction
   extractEmailData(element) {
@@ -1028,7 +1157,9 @@ if (evidence.has_credential_request && urlCount > 0) {
     // Gmail UI sometimes marks senders as "Verified" (blue check). Treat as a strong legitimacy signal.
     const verifiedSender = this.isVerifiedSender(element);
 
-    const hasUnsubscribeUi = this.hasGmailUnsubscribeUi();
+    // Gmail UI Unsubscribe link near the header (strong legitimacy signal)
+    const gmailUnsubUI = this.hasGmailUnsubscribeUI(element);
+
 
     // Link alignment: if most links point to the sender's base domain (or its subdomains), that's a strong legit signal.
     const senderBase = this.baseDomain(domain || '');
@@ -1036,7 +1167,10 @@ if (evidence.has_credential_request && urlCount > 0) {
     const externalLinkCount = this.countExternalLinks(urls, senderBase);
 
 
-    const evidence = {
+    
+
+    const linkMismatch = this.computeLinkMismatch(urls, senderBase);
+const evidence = {
       sender: senderEmail,
       from_domain: domain,
       subject,
@@ -1061,15 +1195,16 @@ if (evidence.has_credential_request && urlCount > 0) {
       has_reward_scam: this.hasRewardScam(text),
       has_adult_spam: this.hasAdultSpam(text),
       has_pharma_spam: this.hasPharmaSpam(text),
-      has_iptv_spam: this.hasIptvSpam(text),
       has_dangerous_attachment: this.hasDangerousAttachment(text),
       has_macros_doc: this.hasMacrosDoc(text),
 
       // Technical analysis
-      link_brand_mismatch: this.hasLinkBrandMismatch(rawText, domain),
+      link_mismatch_ratio: (linkMismatch && typeof linkMismatch.ratio === "number") ? linkMismatch.ratio : 0,
+      link_actionable_link_count: (linkMismatch && typeof linkMismatch.considered === "number") ? linkMismatch.considered : 0,
+      link_brand_mismatch: (linkMismatch && linkMismatch.considered >= 2 && linkMismatch.ratio >= 0.65),
       via_domain: viaDomain,
       verified_sender: verifiedSender,
-      gmail_unsubscribe_ui: hasUnsubscribeUi,
+      gmail_unsubscribe_ui: gmailUnsubUI,
       sender_base_domain: senderBase,
       link_alignment: linkAlignment,
       external_link_count: externalLinkCount,
@@ -1095,6 +1230,17 @@ if (evidence.has_credential_request && urlCount > 0) {
       is_lookalike: false, suspiciousDomain: false, brandMismatch: false,
       risky_tld: false, has_credential_request: false, has_urgency_language: false,
       has_reward_scam: false, has_dangerous_attachment: false, has_macros_doc: false,
+      verified_sender: false,
+      gmail_unsubscribe_ui: false,
+      sender_base_domain: '',
+      link_alignment: 0,
+      external_link_count: 0,
+      link_mismatch_ratio: 0,
+      link_actionable_link_count: 0,
+      via_domain: null,
+      sender_message_count: 0,
+      sender_clean_rate: 0,
+      first_seen_days_ago: 0,
       link_brand_mismatch: false, seen_count: 0, domain_age_days: null
     };
   }
@@ -1169,49 +1315,37 @@ if (evidence.has_credential_request && urlCount > 0) {
     const vowelRatio = vowelCount / text.length;
     return vowelRatio < 0.2; // Less than 20% vowels suggests randomness
   }
+isGibberishDomain(domain) {
+  if (!domain) return false;
 
-  isGibberishDomain(domain) {
-    if (!domain) return false;
+  const d = String(domain).toLowerCase().trim();
+  const parts = d.split('.').filter(Boolean);
+  if (parts.length < 2) return false;
 
-    const parts = String(domain).toLowerCase().split('.').filter(Boolean);
-    if (parts.length < 2) return false;
+  // Check all labels except the TLD (spam often hides randomness in middle labels)
+  const labels = parts.slice(0, -1);
 
-    // Check ALL labels except the TLD (spam often hides randomness in middle labels)
-    const labels = parts.slice(0, -1);
+  for (const label of labels) {
+    if (!label) continue;
 
-    for (const label of labels) {
-      if (!label) continue;
+    // Repeated characters
+    if (/(.)\1{3,}/.test(label)) return true;
 
-      // Repeated character patterns (e.g., aaaaa, xkxkxk)
-      if (/(.)\1{3,}/.test(label)) {
-        console.log(`🚨 Repeated character pattern in domain: ${domain}`);
-        return true;
-      }
+    // Long random-looking strings (e.g., bkjbelbkhzbnjrlnkjlu)
+    if (label.length >= 10) {
+      const vowelCount = (label.match(/[aeiou]/g) || []).length;
+      const vowelRatio = vowelCount / label.length;
+      const digitCount = (label.match(/[0-9]/g) || []).length;
+      const digitRatio = digitCount / label.length;
 
-      // Long random-looking labels
-      if (label.length >= 10) {
-        const vowelCount = (label.match(/[aeiou]/g) || []).length;
-        const vowelRatio = vowelCount / label.length;
-
-        const digitCount = (label.match(/[0-9]/g) || []).length;
-        const digitRatio = digitCount / label.length;
-
-        // Very few vowels suggests random characters
-        if (vowelRatio < 0.18) {
-          console.log(`🚨 Gibberish domain detected: ${domain} (label "${label}", vowel ratio: ${vowelRatio.toFixed(2)})`);
-          return true;
-        }
-
-        // Digit-heavy labels are common in spam infrastructure
-        if (digitCount >= 4 && digitRatio > 0.35) {
-          console.log(`🚨 Digit-heavy label detected: ${domain} (label "${label}", digit ratio: ${digitRatio.toFixed(2)})`);
-          return true;
-        }
-      }
+      if (label.length > 15 && vowelRatio < 0.15) return true;
+      if (digitCount >= 4 && digitRatio > 0.35) return true;
+      if (this.isRandomLooking(label) && label.length > 12) return true;
     }
-
-    return false;
   }
+
+  return false;
+}
 
   isLookalikeDomain(domain) {
     if (!domain) return false;
@@ -1302,62 +1436,56 @@ if (evidence.has_credential_request && urlCount > 0) {
 
   detectConfusableCharacters(domain) {
     if (!domain) return null;
-    
+
     // Map of confusable characters (Unicode lookalikes)
     const confusables = {
       // Cyrillic → Latin
-      'а': 'a',  // Cyrillic 'a' looks like Latin 'a'
-      'е': 'e',  // Cyrillic 'e' looks like Latin 'e'
-      'о': 'o',  // Cyrillic 'o' looks like Latin 'o'
-      'р': 'p',  // Cyrillic 'r' looks like Latin 'p'
-      'с': 'c',  // Cyrillic 's' looks like Latin 'c'
-      'у': 'y',  // Cyrillic 'u' looks like Latin 'y'
-      'х': 'x',  // Cyrillic 'h' looks like Latin 'x'
-      'і': 'i',  // Cyrillic 'i' looks like Latin 'i'
-      
+      'а': 'a', 'е': 'e', 'о': 'o', 'р': 'p', 'с': 'c', 'у': 'y', 'х': 'x', 'і': 'i',
       // Greek → Latin
-      'α': 'a',  // Greek alpha
-      'ο': 'o',  // Greek omicron
-      'ν': 'v',  // Greek nu
-      'ρ': 'p',  // Greek rho
-      
+      'α': 'a', 'ο': 'o', 'ν': 'v', 'ρ': 'p',
       // Other confusables
-      'ⅰ': 'i',  // Roman numeral
-      'ⅼ': 'l',  // Roman numeral
-      '０': '0',  // Fullwidth digit
-      'Ο': 'O'   // Greek capital omicron
+      'ⅰ': 'i', 'ⅼ': 'l', '０': '0', 'Ο': 'O'
     };
-    
+
     // Normalize domain by replacing confusable characters
     let normalized = domain.toLowerCase();
     for (const [confusable, normal] of Object.entries(confusables)) {
       normalized = normalized.replace(new RegExp(confusable, 'g'), normal);
     }
-    
-    // Check if normalized version matches known brands
+
+    const isSubdomainOf = (d, brand) => d === brand || d.endsWith('.' + brand);
+
+    // Check if normalized version matches known brands (but do NOT flag legitimate subdomains)
     const knownBrands = [
       'paypal.com', 'amazon.com', 'google.com', 'microsoft.com',
       'apple.com', 'facebook.com', 'netflix.com', 'twitter.com',
       'instagram.com', 'linkedin.com', 'ebay.com', 'walmart.com',
-      'chase.com', 'bankofamerica.com', 'wellsfargo.com'
+      'chase.com', 'bankofamerica.com', 'wellsfargo.com', 'github.com',
+      'venmo.com', 'redfin.com'
     ];
-    
+
     for (const brand of knownBrands) {
-      // Check if normalized domain matches or contains the brand
-      if (normalized.includes(brand) && domain !== brand) {
-        // Found a confusable match - domain uses lookalike characters
-        return {
-          detected: true,
-          brand: brand,
-          original: domain,
-          normalized: normalized,
-          reason: 'Contains confusable characters mimicking ' + brand
-        };
+      if (normalized.includes(brand)) {
+        // If it's the brand itself or a subdomain of the brand, it's fine.
+        if (isSubdomainOf(normalized, brand)) continue;
+
+        // Otherwise, it may be using lookalike characters to embed the brand string.
+        // Only treat as confusable if the original domain differs from its normalized form.
+        if (domain.toLowerCase() !== normalized) {
+          return {
+            detected: true,
+            brand: brand,
+            original: domain,
+            normalized: normalized,
+            reason: 'Contains confusable characters mimicking ' + brand
+          };
+        }
       }
     }
-    
+
     return null;
   }
+
 
   isRiskyTld(domain) {
     if (!domain) return false;
@@ -1368,86 +1496,129 @@ if (evidence.has_credential_request && urlCount > 0) {
     ];
     return riskyTlds.some(tld => domain.endsWith(tld));
   }
-
   checkBrandMismatch(emailData, domain) {
+    // Brand mismatch should be conservative.
+    // Only treat it as mismatch when the SUBJECT explicitly claims a brand (e.g., "[GitHub] ...", "PayPal: ...")
+    // and the sender domain does not align with that claimed brand.
     if (!domain) return false;
-    const text = `${emailData.subject || ''} ${emailData.body || ''}`.toLowerCase();
-    const cleanText = text.replace(/[®™©\u00AE\u2122\u00A9]/g, '').replace(/[^\w\s]/g, ' ');
-    
-    console.log(`🔍 [checkBrandMismatch] Analyzing text: "${cleanText.substring(0, 100)}..."`);
-    
+
+    const subject = String(emailData?.subject || '');
+    const subj = subject.toLowerCase();
+
+    // Extract a "claimed brand" only from the subject prefix
+    // Examples:
+    //   "[GitHub] ..."  -> "github"
+    //   "PayPal: ..."   -> "paypal"
+    //   "Chase - ..."   -> "chase"
+    let claimed = null;
+
+    const bracket = subj.match(/^\s*\[\s*([^\]]+?)\s*\]/);
+    if (bracket && bracket[1]) {
+      claimed = bracket[1].trim();
+    } else {
+      const lead = subj.match(/^\s*([a-z0-9][a-z0-9 &'.-]{1,30})\s*[:\-–—]\s*/);
+      if (lead && lead[1]) claimed = lead[1].trim();
+    }
+
+    if (!claimed) return false;
+
+    const claimedText = claimed.toLowerCase();
+    const d = String(domain || '').toLowerCase();
+
     const brands = {
-      'lowes': ['lowes', "lowe's", 'lowe'],
-      'amazon': ['amazon'],
+      'github': ['github'],
+      'google': ['google', 'google cloud', 'gmail'],
+      'microsoft': ['microsoft', 'outlook', 'office 365', 'office365'],
+      'apple': ['apple', 'icloud'],
       'paypal': ['paypal'],
-      'chase': ['chase'],
-      'google': ['google'],
-      'microsoft': ['microsoft', 'microsofts'],
-      'apple': ['apple'],
+      'chase': ['chase', 'jp morgan', 'jpmorgan'],
+      'amazon': ['amazon'],
       'netflix': ['netflix'],
       'linkedin': ['linkedin'],
-      'facebook': ['facebook'],
-      'twitter': ['twitter'],
-      'instagram': ['instagram']
+      'facebook': ['facebook', 'meta'],
+      'instagram': ['instagram'],
+      'twitter': ['twitter', 'x'],
+      'venmo': ['venmo'],
+      'robinhood': ['robinhood'],
+      'redfin': ['redfin']
     };
-    
+
+    // Determine if the claimed prefix matches any known brand
     for (const [brandKey, variations] of Object.entries(brands)) {
-      const brandMentioned = variations.some(variation => {
-        const regex = new RegExp(`\\b${variation.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i');
-        return regex.test(cleanText);
+      const matched = variations.some(v => {
+        const escaped = v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        return new RegExp(`\\b${escaped}\\b`, 'i').test(claimedText);
       });
-      
-      if (brandMentioned) {
-        console.log(`🔍 [checkBrandMismatch] Brand detected: ${brandKey} (variations: ${variations.join(', ')})`);
-        
-        if (!domain.toLowerCase().includes(brandKey)) {
-          console.log(`🚨 Brand mismatch detected: ${brandKey} mentioned but domain is ${domain}`);
-          return true;
-        } else {
-          console.log(`✅ Brand match: ${brandKey} found in domain ${domain}`);
-        }
+
+      if (matched) {
+        // Allow subdomains; check base containment
+        if (!d.includes(brandKey)) return true;
+        return false;
       }
     }
-    
-    console.log(`🔍 [checkBrandMismatch] Results: brandMismatch=false, isRewardScam=false, detectedBrand=null`);
+
+    // If we couldn't map the claimed prefix to a known brand, do not flag mismatch.
     return false;
   }
 
+
   // Content analysis methods
-  hasCredentialRequest(text) {
-    const t = String(text || '').toLowerCase();
+hasCredentialRequest(text) {
+  const t = String(text || '').toLowerCase();
 
-    // If the email contains a security disclaimer ("we will never ask for your password/code"),
-    // do NOT treat that as a credential request. This eliminates many false positives from banks/newsletters.
-    const disclaimer =
-      /\b(we\s+will\s+never\s+ask|never\s+ask|do\s+not\s+share|never\s+share)\b.{0,100}\b(password|passcode|otp|pin|verification\s*code|security\s*code)\b/;
+  // ✅ Avoid false positives from legitimate security disclaimers:
+  // e.g., "We will never ask for your password/OTP."
+  const disclaimer =
+    /\b(we\s+will\s+never\s+ask|never\s+ask|do\s+not\s+share|never\s+share)\b.{0,90}\b(password|passcode|otp|pin|verification\s*code|security\s*code)\b/i;
+  if (disclaimer.test(t)) return false;
 
-    if (disclaimer.test(t)) return false;
+  // ✅ Avoid false positives from security notifications that mention 2FA/OTP but are NOT asking you to enter them
+  const securityNotice =
+    /\b(security\s+alert|new\s+sign\s?-?in|new\s+login|unusual\s+activity|device\s+signed\s+in|if\s+this\s+was\s+you|if\s+you\s+did\s+not|was\s+just\s+linked)\b/i;
 
+  const requestVerb =
+    /\b(enter|provide|submit|confirm|verify|reset|update|re-?authenticate|authenticate)\b/i;
 
-    // Reduce false positives from legit newsletters/marketing:
-    // Many legitimate emails say "update your account" / "manage preferences" but are not credential theft.
-    const newsletterContext =
-      /\b(unsubscribe|manage\s+preferences|email\s+preferences|subscription\s+preferences|newsletter|privacy\s+policy|terms\s+of\s+service)\b/.test(t);
+  // If it's a notification and there's no "enter/provide/verify" ask, don't treat as credential request
+  if (securityNotice.test(t) && !requestVerb.test(t)) return false;
 
-    // Strong credential-theft signals
-    const actionStrong = /\b(verify|confirm|reset|re-?authenticate|secure)\b/;
-    const actionLogin  = /\b(sign\s?in|log\s?in|login)\b/;
+  // ✅ Avoid false positives from security education / best-practices emails that mention "credentials/keys"
+  const bestPractices =
+    /\b(best\s+practices|security\s+best\s+practices|guidance|recommend|advis(?:e|ed)|tips|hygiene)\b/i;
+  const keyMgmt =
+    /\b(api\s+key|service\s+account\s+key|access\s+key|credentials?\s+lifecycle|long-?lived\s+credentials?|rotate\s+keys?|key\s+rotation)\b/i;
 
-    const targetStrong =
-      /\b(password|passcode|credentials|username|user\s?id|security\s?code|verification\s?code|otp|2fa|two[-\s]?factor|pin)\b/;
+  if (bestPractices.test(t) && keyMgmt.test(t) && !requestVerb.test(t)) return false;
 
-    // "update your account" is common in legit emails; treat as risky only when paired with sensitive context.
-    const hasAccount = /\baccount\b/.test(t);
-    const sensitiveAccountContext =
-      hasAccount && /\b(billing|payment|bank|card|identity|ssn|social|security|login|sign\s?in|password|verification|code|pin)\b/.test(t);
+  // Reduce false positives from legit newsletters/marketing:
+  const newsletterContext =
+    /\b(unsubscribe|manage\s+preferences|email\s+preferences|subscription\s+preferences|newsletter|privacy\s+policy|terms\s+of\s+service)\b/i.test(t);
 
-    // If it looks like a newsletter/preferences email and doesn't mention strong credential targets, don't flag.
-    if (newsletterContext && !targetStrong.test(t) && !sensitiveAccountContext) return false;
+  // Strong credential-theft targets (high-confidence)
+  const targetStrong =
+    /\b(password|passcode|verification\s*code|security\s*code|otp|pin)\b/i;
 
-    return (actionStrong.test(t) && (targetStrong.test(t) || sensitiveAccountContext)) ||
-           (actionLogin.test(t) && targetStrong.test(t));
-  }
+  // Weaker targets are only suspicious when paired with clear "request" verbs
+  const targetWeak =
+    /\b(username|user\s?id|credentials?)\b/i;
+
+  const hasAccount = /\baccount\b/.test(t);
+  const sensitiveAccountContext =
+    hasAccount && /\b(billing|payment|bank|card|identity|ssn|social|security|login|password|verification|code|pin)\b/.test(t);
+
+  // If it looks like a newsletter/preferences email and doesn't mention strong credential targets, don't flag.
+  if (newsletterContext && !targetStrong.test(t) && !sensitiveAccountContext) return false;
+
+  // ✅ Core detection logic:
+  // Only flag when there's a clear "ask" (verbs) AND a strong target, OR request verb + sensitive context.
+  if (requestVerb.test(t) && (targetStrong.test(t) || sensitiveAccountContext)) return true;
+
+  // request verb + weak targets is suspicious only when account/security context exists
+  if (requestVerb.test(t) && targetWeak.test(t) && (hasAccount || /\bsecurity\b/.test(t))) return true;
+
+  return false;
+}
+
 
   hasUrgencyLanguage(text) {
     const urgencyPatterns = [
@@ -1457,17 +1628,24 @@ if (evidence.has_credential_request && urlCount > 0) {
     ];
     return urgencyPatterns.some(pattern => text.includes(pattern.toLowerCase()));
   }
+hasRewardScam(text) {
+  const t = String(text || '').toLowerCase();
 
-  hasRewardScam(text) {
-    const t = String(text || '').toLowerCase();
+  // Tighten to avoid flagging legitimate "rewards" marketing (Venmo/Redfin/etc.)
+  // High-confidence scam signals: prizes/gift cards/cash + claim language + money hook
+  const strongPrize = /\b(won|winner|prize|gift\s?card|cash\s?reward|cash\s?prize|congratulations)\b/i;
+  const selectedPlus = /\b(selected|chosen)\b/i;
+  const prizeNoun = /\b(prize|gift\s?card|cash)\b/i;
 
-    const reward = /\b(won|winner|prize|reward|gift\s?card|congratulations|selected|chosen)\b/;
-    const claim = /\b(claim|redeem|collect|get\s?your|activate)\b/;
-    const money = /(\$\s?\d+|\b\d+\s?(usd|dollars)\b|\bfree\b)/;
+  const claim = /\b(claim|redeem|collect|activate|get\s?your|tap\s?to\s?claim)\b/i;
+  const moneyHook = /(\$\s?\d+|\b\d+\s?(usd|dollars)\b|\bfree\b|\bbonus\b|\bcashback\b)/i;
 
-    // Need reward language + (claim language OR money/free) to reduce false positives
-    return reward.test(t) && (claim.test(t) || money.test(t));
-  }
+  // "selected/chosen" is common in marketing; only treat it as scam when paired with explicit prize nouns
+  const prizeSignal = strongPrize.test(t) || (selectedPlus.test(t) && prizeNoun.test(t));
+
+  return prizeSignal && (claim.test(t) || moneyHook.test(t));
+}
+
 
   hasDangerousAttachment(text) {
     const dangerousExtensions = ['.exe', '.bat', '.cmd', '.scr', '.pif', '.com'];
@@ -1552,14 +1730,12 @@ if (evidence.has_credential_request && urlCount > 0) {
         if (href.startsWith('#') || href.startsWith('mailto:') || href.startsWith('tel:') || href.startsWith('javascript:')) return;
         if (href.startsWith('/')) return;
 
-        // Unwrap Google redirect URLs: https://www.google.com/url?q=<DEST>&... or &url=<DEST>
+        // Unwrap Google redirect URLs: https://www.google.com/url?q=<DEST>&...
         if (/^https?:\/\/www\.google\.com\/url\?/i.test(href)) {
           try {
             const u = new URL(href);
-            const q = u.searchParams.get('q') || u.searchParams.get('url');
-            if (q && /^https?:\/\//i.test(q)) {
-              href = q;
-            }
+            const q = u.searchParams.get('q');
+            if (q && /^https?:\/\//i.test(q)) href = q;
           } catch (_) {}
         }
 
@@ -1605,12 +1781,6 @@ if (evidence.has_credential_request && urlCount > 0) {
            (weight.test(text) && offer.test(text));
   }
 
-
-
-  hasIptvSpam(text) {
-    if (!text) return false;
-    return /\b(iptv|premium\s+iptv|live\s+channels?|10,?000\+?\s+live\s+channels|stream\s+live\s+tv|unlock\s+the\s+power\s+of\s+iptv)\b/i.test(String(text));
-  }
   // Email monitoring and analysis
   startMonitoring() {
     console.log('🔍 Starting email monitoring...');
@@ -1902,11 +2072,6 @@ if (typeof window !== 'undefined') {
 // Chrome extension message handling
 if (typeof chrome !== 'undefined' && chrome.runtime) {
   chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
-    if (request.action === 'ping') {
-      sendResponse({ success: true, version: (detector && detector.version) ? detector.version : PHISHGUARD_VERSION });
-      return;
-    }
-
     if (request.action === 'scan') {
       try {
         detector.scanAllEmails();
@@ -1916,5 +2081,4 @@ if (typeof chrome !== 'undefined' && chrome.runtime) {
       }
     }
   });
-
 }

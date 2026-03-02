@@ -1,0 +1,86 @@
+
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>PhishGuard Demo Sandbox</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header>
+    <h1>🛡️ PhishGuard Demo Sandbox</h1>
+    <div class="pill"><span id="accPill">Inbox-style demo page • safe to share (no real emails)</span></div>
+  </header>
+
+  <main>
+    <aside>
+      <div style="padding:14px 14px 10px;">
+        <button class="primary" id="btnAdd">+ Add custom email</button>
+        <div class="footer">Tip: Use this page to record a quick demo GIF/video for LinkedIn.</div>
+      </div>
+      <div id="emailList" class="list"></div>
+    </aside>
+
+    <section>
+      <div class="card">
+        <h2 id="detailTitle">Select an email</h2>
+        <div id="detailMeta" class="meta"></div>
+        <div class="grid" style="margin-top:10px;">
+          <div class="card" style="padding:12px;">
+            <h2 style="font-size:14px;">📊 Analysis</h2>
+            <div id="kv"></div>
+            <hr />
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <h2 style="font-size:14px;margin:0;">✅ Expected label (for test set)</h2>
+              <code id="expected">—</code>
+            </div>
+            <div class="footer">The scoring here is a simplified, shareable demo of PhishGuard-style heuristics (no Gmail access required).</div>
+          </div>
+          <div class="card" style="padding:12px;">
+            <h2 style="font-size:14px;">🔍 Key factors</h2>
+            <ul id="factors" class="factors"></ul>
+            <div class="footer">In the real extension, these factors map to the evidence shown in Gmail.</div>
+          </div>
+        </div>
+
+        <h2 style="margin-top:14px;font-size:14px;">📨 Email body (sample)</h2>
+        <div id="detailBody" class="body"></div>
+        <div class="footer">
+          Share on GitHub Pages: move this folder to <code>docs/</code> and enable Pages (Settings → Pages → Deploy from branch → main /docs).
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div id="backdrop" class="modal-backdrop">
+    <div class="modal">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
+        <h3>➕ Add a custom email</h3>
+        <button class="ghost" id="btnClose">✕</button>
+      </div>
+      <div class="row">
+        <div>
+          <label><small>From email</small></label>
+          <input id="m_from" placeholder="alerts@example.com" />
+        </div>
+        <div>
+          <label><small>Subject</small></label>
+          <input id="m_subj" placeholder="Your account needs attention" />
+        </div>
+      </div>
+      <div style="margin-top:12px;">
+        <label><small>Body</small></label>
+        <textarea id="m_body" placeholder="Paste the email text here (no real personal data). Include links if any."></textarea>
+      </div>
+      <div class="controls">
+        <button class="primary" id="btnAddEmail">Analyze & add to inbox</button>
+        <button class="ghost" id="btnClose2" onclick="document.getElementById('btnClose').click()">Cancel</button>
+      </div>
+      <div class="footer">Tip: Use anonymized content only. This sandbox is meant for demonstrations.</div>
+    </div>
+  </div>
+
+  <script src="demo.js"></script>
+</body>
+</html>
